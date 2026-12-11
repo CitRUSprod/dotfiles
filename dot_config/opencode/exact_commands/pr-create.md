@@ -40,9 +40,10 @@ gh pr list --state merged --limit 10 --json title,body
     - Убедись, что ветка запушена и актуальна: `upstream=$(git rev-parse --abbrev-ref --symbolic-full-name @{upstream} 2>/dev/null)`.
         - Если upstream нет: определи remote (`git remote`; если их несколько — уточни у пользователя) и выполни `git push -u <remote> HEAD`; после этого `remote_branch=<current>`.
         - Если upstream есть: `remote=${upstream%%/*}`, `remote_branch=${upstream#*/}`.
-            - Если ветки на remote уже нет (`git ls-remote --exit-code --heads "$remote" "$remote_branch" >/dev/null`) — выполни `git push -u "$remote" HEAD` и установи `remote_branch=<current>`.
-            - Иначе, если есть незапушенные коммиты (`git rev-list --count "$upstream"..HEAD` больше 0), выполни `git push "$remote" HEAD:"$remote_branch"` (явный refspec нужен, если имена локальной и удалённой ветки различаются).
+            - Если ветки на remote уже нет (`git ls-remote --exit-code --heads "$remote" "refs/heads/$remote_branch" >/dev/null`: код 0 — есть, 2 — нет, другой код — ошибка сети/доступа, сообщи и прекрати) — выполни `git push -u "$remote" HEAD` и установи `remote_branch=<current>`.
+            - Иначе обнови remote-tracking ref (`git fetch "$remote" "$remote_branch"`) и, если есть незапушенные коммиты (`git rev-list --count "$upstream"..HEAD` больше 0), выполни `git push "$remote" HEAD:"$remote_branch"` (явный refspec нужен, если имена локальной и удалённой ветки различаются).
     - Определи `--head`: имя ветки на remote — `remote_branch`. Если ветка запушена в тот же репозиторий, достаточно `$remote_branch`. Для fork или нескольких remote используй `<owner>:$remote_branch`, где `<owner>` — владелец репозитория, в который запушена ветка (для fork это обычно `gh api user -q .login`).
+    - Если `gh` определяет по текущей директории не тот репозиторий, в который должен идти PR (например, `origin` — форк, а PR нужен в upstream), добавь к `gh pr create` флаг `--repo <owner>/<repo>` базового репозитория.
     - Запиши заголовок и тело PR во временные файлы, чтобы кавычки и подстановки shell не сломали текст:
 
 ```

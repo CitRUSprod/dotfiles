@@ -78,9 +78,11 @@ description: Обновляет заголовок и описание откр�
         Если `pr_node_id` всё равно пуст — сообщи пользователю и прекрати выполнение (файлы с заголовком и телом оставь).
     - Обнови заголовок и тело одной мутацией (без `gh pr edit` и его предупреждения про `projectCards`):
         ```
-        gh api graphql -f query='mutation($p: ID!, $t: String!, $b: String!) { updatePullRequest(input: {pullRequestId: $p, title: $t, body: $b}) { pullRequest { title url } } }' -F p="$pr_node_id" -F t=@"$TITLE_FILE" -F b=@"$BODY_FILE"
+        gh api graphql -f query='mutation($p: ID!, $t: String!, $b: String!) { updatePullRequest(input: {pullRequestId: $p, title: $t, body: $b}) { pullRequest { title url } } }' -F p="$pr_node_id" -f t="$(cat "$TITLE_FILE")" -f b="$(cat "$BODY_FILE")"
         ```
+        Здесь `-f` (raw string) вместо `-F`: `$(cat ...)` срезает завершающий перевод строки, и не срабатывает магическое приведение типов `-F` (заголовок вида `123` иначе уйдёт числом и сломает `String!`).
     - Проверь результат: `gh pr view <pr_number> --repo "$pr_owner/$pr_repo" --json title,body`.
-        - Если заголовок и тело совпадают с ожидаемыми — удали временные файлы (`rm -f "$BODY_FILE" "$TITLE_FILE"`).
+        - При сравнении игнорируй различия только в хвостовых пробелах/переводах строки: GitHub может нормализовать текст.
+        - Если заголовок и тело совпадают с ожидаемыми (с учётом нормализации) — удали временные файлы (`rm -f "$BODY_FILE" "$TITLE_FILE"`).
         - Если нет — сообщи пользователю, какие поля не совпали, и пути к файлам с новым заголовком и телом.
     - Сообщи пользователю ссылку на обновлённый PR (`pr_url`) и кратко перечисли, что изменилось в заголовке и теле.

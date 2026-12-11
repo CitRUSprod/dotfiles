@@ -65,9 +65,9 @@ COMMIT_MSG_EOF
 - Перед пушем определи upstream: `upstream=$(git rev-parse --abbrev-ref --symbolic-full-name @{upstream} 2>/dev/null)`.
     - Если upstream определён:
         - `remote=${upstream%%/*}`, `upstream_branch=${upstream#*/}`.
-        - Проверь, что ветка ещё существует на remote: `git ls-remote --exit-code --heads "$remote" "$upstream_branch" >/dev/null`.
-        - Если существует — выполни `git push "$remote" HEAD:"$upstream_branch"` (явный refspec работает и при разных именах локальной и удалённой веток, в отличие от `git push` при `push.default=simple`).
-        - Если ветки на remote уже нет (upstream «gone») — выполни `git push -u "$remote" HEAD`.
+        - Проверь, что ветка ещё существует на remote: `git ls-remote --exit-code --heads "$remote" "refs/heads/$upstream_branch" >/dev/null`; код 0 — ветка есть, 2 — ветки нет, любой другой — ошибка сети/доступа: сообщи её и прекрати.
+        - Если существует (код 0) — выполни `git push "$remote" HEAD:"$upstream_branch"` (явный refspec работает и при разных именах локальной и удалённой веток, в отличие от `git push` при `push.default=simple`).
+        - Если ветки на remote уже нет (код 2, upstream «gone») — выполни `git push -u "$remote" HEAD`.
     - Если upstream отсутствует — проверь `git remote`:
         - Если remote-ов нет — сообщи, что пушить некуда, и попроси добавить репозиторий командой `git remote add <url>`.
         - Если remote один — выполни `git push -u <remote> HEAD`.
