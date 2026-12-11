@@ -15,6 +15,7 @@ description: Обновляет заголовок и описание откр�
         - Если в тексте упоминается номер PR или URL — извлеки их.
     - Получи метаданные PR (всегда, даже если номер уже известен):
         - Если известны `pr_owner` и `pr_repo`: `gh pr view <pr_number> --repo <owner>/<repo> --json number,url,headRefName,baseRefName,title,body,state`
+        - Иначе, если известен `pr_number`: `gh pr view <pr_number> --json number,url,headRefName,baseRefName,title,body,state`
         - Иначе для текущей ветки: `gh pr view --json number,url,headRefName,baseRefName,title,body,state`
     - Из результата извлеки: `pr_number`, `pr_url`, `head_ref` (ветка PR), `base_ref` (базовая ветка), текущие `current_title`, `current_body`, `state`.
     - Из `pr_url` (вида `https://github.com/{owner}/{repo}/pull/{number}`) извлеки `pr_owner` и `pr_repo` — владельца и репозиторий.

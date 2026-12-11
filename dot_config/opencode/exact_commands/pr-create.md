@@ -1,5 +1,5 @@
 ---
-description: Создаёт Pull Request из текущей ветки в main/master через gh CLI.
+description: Создаёт Pull Request из текущей ветки в базовую ветку репозитория через gh CLI.
 ---
 
 Важно: команда не создаёт коммиты. Никогда не выполняй `git commit`.
@@ -37,25 +37,31 @@ gh pr list --state merged --limit 10 --json title,body
 11. Если сессия только для чтения (plan mode): выведи предложенные заголовок и тело PR и прекрати.
 
 12. Если сессия позволяет выполнять команды (build mode):
-    - Убедись, что ветка запушена: `git rev-parse --abbrev-ref --symbolic-full-name @{upstream}`.
+    - Убедись, что ветка запушена и актуальна: `upstream=$(git rev-parse --abbrev-ref --symbolic-full-name @{upstream} 2>/dev/null)`.
         - Если upstream нет: определи remote (`git remote`; если их несколько — уточни у пользователя) и выполни `git push -u <remote> HEAD`.
-        - Если upstream есть, но ветки на remote уже нет (`git ls-remote --exit-code --heads <remote> <branch>`) — выполни `git push -u <remote> HEAD`.
+        - Если upstream есть: `remote=${upstream%%/*}`, `upstream_branch=${upstream#*/}`.
+            - Если ветки на remote уже нет (`git ls-remote --exit-code --heads "$remote" "$upstream_branch" >/dev/null`) — выполни `git push -u "$remote" HEAD`.
+            - Иначе, если есть незапушенные коммиты (`git rev-list --count "$upstream"..HEAD` больше 0), выполни `git push`.
     - Определи `--head`: если ветка запушена в тот же репозиторий, достаточно `<current>`. Для fork или нескольких remote используй `<owner>:<current>`, где `<owner>` — владелец репозитория, в который запушена ветка (для fork это обычно `gh api user -q .login`).
-    - Запиши тело PR во временный файл, чтобы кавычки и подстановки shell не сломали текст:
+    - Запиши заголовок и тело PR во временные файлы, чтобы кавычки и подстановки shell не сломали текст:
 
 ```
-BODY_FILE="$(mktemp "${TMPDIR:-/tmp}/opencode-prcreate-XXXXXX")"
+BODY_FILE="$(mktemp "${TMPDIR:-/tmp}/opencode-prcreate-body-XXXXXX")"
+TITLE_FILE="$(mktemp "${TMPDIR:-/tmp}/opencode-prcreate-title-XXXXXX")"
 cat <<'PR_BODY_EOF' > "$BODY_FILE"
 <сгенерированное тело>
 PR_BODY_EOF
+cat <<'PR_TITLE_EOF' > "$TITLE_FILE"
+<сгенерированный заголовок>
+PR_TITLE_EOF
 ```
 
     - Выполни:
 
 ```
-gh pr create --base <base> --head <head> --title "<title>" --body-file "$BODY_FILE"
+gh pr create --base <base> --head <head> --title "$(cat "$TITLE_FILE")" --body-file "$BODY_FILE"
 ```
 
-    - Если PR создан — удали временный файл (`rm -f "$BODY_FILE"`). Если команда завершилась ошибкой — сообщи текст ошибки и оставь файл, указав его путь.
+    - Если PR создан — удали временные файлы (`rm -f "$BODY_FILE" "$TITLE_FILE"`). Если команда завершилась ошибкой — сообщи текст ошибки и оставь файлы, указав их пути.
 
 13. Сообщи пользователю ссылку на созданный PR (вывод команды).
