@@ -4,6 +4,8 @@ description: Создаёт коммит и пушит его (build) или п�
 
 Сначала проверь, что в индексе есть изменения (`git diff --cached --stat`). Если индекс пуст — сообщи, что нечего коммитить, и прекрати выполнение. Никогда не выполняй `git add` самостоятельно — используй только то, что уже находится в индексе (staged).
 
+Если `git status` показывает незавершённую операцию (rebase, merge, cherry-pick, revert) — сообщи об этом и прекрати выполнение.
+
 Проанализируй застейдженные изменения (`git status`, `git diff --cached`) и определи тип изменений в conventional commit формате.
 
 Важно: никогда не коммить напрямую в master/main. Если текущая ветка — master или main, придумай краткое название новой ветки в kebab-case на основе изменений (например, `feat/add-user-auth`, `fix/login-bug`). Команда всегда должна создавать новую ветку в этом случае.
@@ -11,7 +13,7 @@ description: Создаёт коммит и пушит его (build) или п�
 Чтобы определить язык коммитов проекта, посмотри несколько последних сообщений:
 
 ```
-git log --oneline -5 --format="%s"
+git log -5 --format="%s"
 ```
 
 Если в истории ещё нет коммитов — язык по ним определить нельзя, поэтому уточни у пользователя, на каком языке писать сообщение коммита.
@@ -52,21 +54,21 @@ git diff --cached
 
 Если сессия позволяет выполнять команды (build mode):
 - Если текущая ветка — master/main, создай новую: `git checkout -b <название-ветки>`.
-- Выполни коммит:
+- Выполни коммит через heredoc, чтобы кавычки и `$` в сообщении не интерпретировались shell:
 
 ```
-git commit -m "<сообщение>"
+git commit -F - <<'COMMIT_MSG_EOF'
+<сообщение>
+COMMIT_MSG_EOF
 ```
 
-- Перед пушем определи, есть ли у текущей ветки upstream (`git rev-parse --abbrev-ref --symbolic-full-name @{upstream}`):
-    - Если upstream есть — выполни пуш на его remote:
-
-        ```
-        git push -u <remote> HEAD
-        ```
-
-        где `<remote>` — первая часть upstream (например, для `origin/feat/foo` это `origin`). Извлекается командой `git rev-parse --abbrev-ref --symbolic-full-name @{upstream} | cut -d/ -f1`.
-    - Если upstream отсутствует (команда завершилась ошибкой) — проверь `git remote`:
+- Перед пушем определи upstream: `upstream=$(git rev-parse --abbrev-ref --symbolic-full-name @{upstream} 2>/dev/null)`.
+    - Если upstream определён:
+        - `remote=${upstream%%/*}`, `upstream_branch=${upstream#*/}`.
+        - Проверь, что ветка ещё существует на remote: `git ls-remote --exit-code --heads "$remote" "$upstream_branch" >/dev/null`.
+        - Если существует — выполни `git push` (пуш в upstream, даже если имена локальной и удалённой веток различаются).
+        - Если ветки на remote уже нет (upstream «gone») — выполни `git push -u "$remote" HEAD`.
+    - Если upstream отсутствует — проверь `git remote`:
         - Если remote-ов нет — сообщи, что пушить некуда, и попроси добавить репозиторий командой `git remote add <url>`.
         - Если remote один — выполни `git push -u <remote> HEAD`.
         - Если их несколько — уточни у пользователя, на какой remote пушить.

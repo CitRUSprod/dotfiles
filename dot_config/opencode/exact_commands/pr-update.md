@@ -11,23 +11,25 @@ description: Обновляет заголовок и описание откр�
 2. **Определи PR:**
     - Проанализируй `$ARGUMENTS` (если передан и не пуст):
         - Если это число (только цифры) — используй как номер PR (`pr_number`).
-        - Если это URL вида `https://github.com/.../pull/N` — извлеки номер PR.
+        - Если это URL вида `https://github.com/{owner}/{repo}/pull/N` — извлеки `pr_owner`, `pr_repo` и `pr_number`.
         - Если в тексте упоминается номер PR или URL — извлеки их.
-        - Иначе — если не удалось извлечь PR, определи PR для текущей ветки.
-    - Если PR ещё не определён — получи для текущей ветки: `gh pr view --json number,url,headRefName,baseRefName,title,body`
-    - Из результата извлеки: `pr_number`, `pr_url`, `head_ref` (ветка PR), `base_ref` (базовая ветка), текущие `current_title` и `current_body`.
+    - Получи метаданные PR (всегда, даже если номер уже известен):
+        - Если известны `pr_owner` и `pr_repo`: `gh pr view <pr_number> --repo <owner>/<repo> --json number,url,headRefName,baseRefName,title,body,state`
+        - Иначе для текущей ветки: `gh pr view --json number,url,headRefName,baseRefName,title,body,state`
+    - Из результата извлеки: `pr_number`, `pr_url`, `head_ref` (ветка PR), `base_ref` (базовая ветка), текущие `current_title`, `current_body`, `state`.
     - Из `pr_url` (вида `https://github.com/{owner}/{repo}/pull/{number}`) извлеки `pr_owner` и `pr_repo` — владельца и репозиторий.
     - Если PR не найден или команда завершилась ошибкой — сообщи пользователю и прекрати выполнение.
+    - Если `state` не `OPEN` (закрыт или смерджен) — сообщи и прекрати: обновлять закрытый PR не нужно.
 
-3. **Собери данные для анализа:**
+3. **Собери данные для анализа** (во всех gh-командах ниже передавай `--repo "$pr_owner/$pr_repo"`):
     - Получи коммиты PR:
         ```
-        gh pr view <pr_number> --json commits --jq '.commits[].messageHeadline'
+        gh pr view <pr_number> --repo "$pr_owner/$pr_repo" --json commits --jq '.commits[].messageHeadline'
         ```
     - Если коммитов нет или команда завершилась ошибкой — сообщи пользователю и прекрати выполнение.
     - Получи diff PR:
         ```
-        gh pr diff <pr_number>
+        gh pr diff <pr_number> --repo "$pr_owner/$pr_repo"
         ```
         Если команда завершилась ошибкой — сообщи пользователю текст ошибки и прекрати выполнение.
     - Очисти diff от бинарных файлов: разбей diff на блоки по строкам, начинающимся с `diff --git`. Для каждого блока (от `diff --git` до следующего `diff --git` или конца файла) проверь, содержит ли он строку, целиком совпадающую с шаблоном `Binary files ... differ` (регулярное выражение `^Binary files .* differ$`) или строку `GIT binary patch` (регулярное выражение `^GIT binary patch$`). Если содержит — удали весь блок целиком.
@@ -36,12 +38,12 @@ description: Обновляет заголовок и описание откр�
     - В первую очередь посмотри текущие `current_title` и `current_body` PR — сохрани их язык.
     - Если по ним язык определить нельзя — посмотри несколько последних PR:
         ```
-        gh pr list --state merged --limit 10 --json title,body
+        gh pr list --repo "$pr_owner/$pr_repo" --state merged --limit 10 --json title,body
         ```
     - Если по ним тоже нельзя определить язык — уточни у пользователя, на каком языке писать заголовок и тело PR.
 
 5. **Сгенерируй новый заголовок и тело PR:**
-    - Проанализируй все коммиты (`gh pr view <pr_number> --json commits`) и содержимое очищенного diff.
+    - Проанализируй коммиты PR (полученные на шаге 3) и содержимое очищенного diff.
     - Сгенерируй заголовок и тело заново целиком, отражая все текущие изменения PR.
     - Если пользователь передал аргументы (`$ARGUMENTS`), учти их как дополнительные указания при генерации (но не используй как готовый заголовок).
     - Язык заголовка и тела — язык, определённый на шаге 4.
@@ -60,26 +62,21 @@ description: Обновляет заголовок и описание откр�
         <сгенерированное тело — без shell-экранирования>
         PR_BODY_EOF
         ```
-    - Попробуй обновить через `gh pr edit`:
+    - Получи node ID PR:
         ```
-        if gh pr edit <pr_number> --title "<заголовок>" --body-file "$BODY_FILE"; then
-            rm -f "$BODY_FILE"
-        else
-            echo "Ошибка обновления. Новое тело сохранено в $BODY_FILE"
-        fi
+        pr_node_id=$(gh pr view <pr_number> --repo "$pr_owner/$pr_repo" --json id --jq '.id')
         ```
-    - **Важно:** `gh pr edit` может завершиться ошибкой даже при успешном обновлении PR — из-за GraphQL-предупреждения `Projects (classic) is being deprecated ... projectCards`. В этом случае проверь фактические значения PR: `gh pr view <pr_number> --json title,body`. Если заголовок и тело уже обновились — считай обновление успешным и удали `BODY_FILE`. Если обновление не применилось — используй обходной путь через GraphQL:
-        - Получи node ID PR:
-            ```
-            pr_node_id=$(gh api graphql -f query='query { repository(owner: "'"$pr_owner"'", name: "'"$pr_repo"'") { pullRequest(number: <pr_number>) { id } } }' --jq '.data.repository.pullRequest.id')
-            ```
-        - Обнови заголовок:
-            ```
-            gh api graphql -f query='mutation($p: ID!, $t: String!) { updatePullRequest(input: {pullRequestId: $p, title: $t}) { pullRequest { title } } }' -F p="$pr_node_id" -f t="<заголовок>"
-            ```
-        - Обнови тело:
-            ```
-            gh api graphql -F query='mutation($p: ID!, $b: String!) { updatePullRequest(input: {pullRequestId: $p, body: $b}) { pullRequest { body } } }' -F p="$pr_node_id" -f b="$(cat "$BODY_FILE")"
-            ```
-        - Если обе команды завершились успешно — удали `BODY_FILE` (`rm -f "$BODY_FILE"`). Если хотя бы одна завершилась ошибкой — сообщи пользователю текст ошибки и путь к файлу.
+        Если команда завершилась ошибкой или `pr_node_id` пуст (например, старая версия `gh`), получи ID через GraphQL напрямую:
+        ```
+        pr_node_id=$(gh api graphql -f query='query { repository(owner: "'"$pr_owner"'", name: "'"$pr_repo"'") { pullRequest(number: <pr_number>) { id } } }' --jq '.data.repository.pullRequest.id')
+        ```
+        Если `pr_node_id` всё равно пуст — сообщи пользователю и прекрати выполнение (файл с телом оставь).
+    - Обнови заголовок и тело одной мутацией (без `gh pr edit` и его предупреждения про `projectCards`):
+        ```
+        gh api graphql -f query='mutation($p: ID!, $t: String!, $b: String!) { updatePullRequest(input: {pullRequestId: $p, title: $t, body: $b}) { pullRequest { title url } } }' -F p="$pr_node_id" -f t="<заголовок>" -F b=@"$BODY_FILE"
+        ```
+        Если заголовок содержит двойные кавычки или `$`, экранируй их или используй одинарные кавычки.
+    - Проверь результат: `gh pr view <pr_number> --repo "$pr_owner/$pr_repo" --json title,body`.
+        - Если заголовок и тело совпадают с ожидаемыми — удали `BODY_FILE` (`rm -f "$BODY_FILE"`).
+        - Если нет — сообщи пользователю, какие поля не совпали, и путь к файлу с новым телом.
     - Сообщи пользователю ссылку на обновлённый PR (`pr_url`) и кратко перечисли, что изменилось в заголовке и теле.
