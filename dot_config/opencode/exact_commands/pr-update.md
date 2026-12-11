@@ -56,12 +56,16 @@ description: Обновляет заголовок и описание откр�
 7. **Если сессия только для чтения (plan mode):** просто выведи текущий и предложенный заголовок и тело PR без внесения изменений.
 
 8. **Если сессия позволяет выполнять команды (build mode):** примени обновление:
-    - Запиши сгенерированное тело во временный файл:
+    - Запиши сгенерированные заголовок и тело во временные файлы:
         ```
-        BODY_FILE="$(mktemp "${TMPDIR:-/tmp}/opencode-prupdate-XXXXXX")"
+        BODY_FILE="$(mktemp "${TMPDIR:-/tmp}/opencode-prupdate-body-XXXXXX")"
+        TITLE_FILE="$(mktemp "${TMPDIR:-/tmp}/opencode-prupdate-title-XXXXXX")"
         cat <<'PR_BODY_EOF' > "$BODY_FILE"
         <сгенерированное тело — без shell-экранирования>
         PR_BODY_EOF
+        cat <<'PR_TITLE_EOF' > "$TITLE_FILE"
+        <сгенерированный заголовок>
+        PR_TITLE_EOF
         ```
     - Получи node ID PR:
         ```
@@ -71,13 +75,12 @@ description: Обновляет заголовок и описание откр�
         ```
         pr_node_id=$(gh api graphql -f query='query { repository(owner: "'"$pr_owner"'", name: "'"$pr_repo"'") { pullRequest(number: <pr_number>) { id } } }' --jq '.data.repository.pullRequest.id')
         ```
-        Если `pr_node_id` всё равно пуст — сообщи пользователю и прекрати выполнение (файл с телом оставь).
+        Если `pr_node_id` всё равно пуст — сообщи пользователю и прекрати выполнение (файлы с заголовком и телом оставь).
     - Обнови заголовок и тело одной мутацией (без `gh pr edit` и его предупреждения про `projectCards`):
         ```
-        gh api graphql -f query='mutation($p: ID!, $t: String!, $b: String!) { updatePullRequest(input: {pullRequestId: $p, title: $t, body: $b}) { pullRequest { title url } } }' -F p="$pr_node_id" -f t="<заголовок>" -F b=@"$BODY_FILE"
+        gh api graphql -f query='mutation($p: ID!, $t: String!, $b: String!) { updatePullRequest(input: {pullRequestId: $p, title: $t, body: $b}) { pullRequest { title url } } }' -F p="$pr_node_id" -F t=@"$TITLE_FILE" -F b=@"$BODY_FILE"
         ```
-        Если заголовок содержит двойные кавычки или `$`, экранируй их или используй одинарные кавычки.
     - Проверь результат: `gh pr view <pr_number> --repo "$pr_owner/$pr_repo" --json title,body`.
-        - Если заголовок и тело совпадают с ожидаемыми — удали `BODY_FILE` (`rm -f "$BODY_FILE"`).
-        - Если нет — сообщи пользователю, какие поля не совпали, и путь к файлу с новым телом.
+        - Если заголовок и тело совпадают с ожидаемыми — удали временные файлы (`rm -f "$BODY_FILE" "$TITLE_FILE"`).
+        - Если нет — сообщи пользователю, какие поля не совпали, и пути к файлам с новым заголовком и телом.
     - Сообщи пользователю ссылку на обновлённый PR (`pr_url`) и кратко перечисли, что изменилось в заголовке и теле.

@@ -4,24 +4,24 @@ agent: build
 ---
 
 Определи базовую ветку и remote:
-- Если remote `origin` существует, выполни `git fetch origin --prune`, затем попробуй `git symbolic-ref --short refs/remotes/origin/HEAD` (например, `origin/main`) и возьми имя ветки без префикса `origin/`.
-- Если это не удалось, проверь локальный `main` (`git show-ref --verify --quiet refs/heads/main`), если нет — используй `master`.
-- Если ни `main`, ни `master` не существует и remote не определить — сообщи пользователю и прекрати выполнение.
-- `<remote>` для удалённых операций — remote базовой ветки (обычно `origin`). Если remote-ов нет вовсе — работай только с локальными ветками и пропускай удалённые операции.
+- Если remote `origin` существует, выполни `git fetch origin --prune`, затем попробуй `origin_head=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)`. Если `origin_head` не пуст и `git show-ref --verify --quiet "refs/remotes/$origin_head"` успешен (цель не висячий симлинк после переименования дефолтной ветки), возьми имя ветки без префикса `origin/` как `<base>`.
+- Если база не определена, проверь по порядку `refs/heads/main`, `refs/heads/master`, `refs/remotes/origin/main`, `refs/remotes/origin/master` (`git show-ref --verify --quiet <ref>`). Первый найденный ref задаёт `<base>`.
+- Если ни один ref не найден — сообщи пользователю, что базовую ветку определить не удалось, и прекрати выполнение.
+- `<remote>` для удалённых операций: `origin`, если он существует; иначе remote, на который указывает upstream базовой ветки (`git config branch.<base>.remote`). Если remote-ов нет вовсе — работай только с локальными ветками и пропускай удалённые операции.
 
 Если в рабочем дереве есть незакоммиченные изменения (`git status --porcelain --untracked-files=no` не пуст) — сообщи пользователю и прекрати выполнение: переключаться на базовую ветку или обновлять её с незакоммиченными изменениями небезопасно. Неотслеживаемые файлы (untracked) не считаются грязью и не блокируют команду.
 
-Если текущая ветка (`git branch --show-current`) НЕ является базовой — выполни `git checkout <base>`.
+Если текущая ветка (`git branch --show-current`) НЕ является базовой — выполни `git checkout <base>`. Если локальной ветки `<base>` ещё нет (она определена только как `<remote>/<base>`), создай её: `git checkout -b <base> --track <remote>/<base>`.
 
-Обнови базовую ветку: если `<remote>/<base>` существует (`git show-ref --verify --quiet refs/remotes/<remote>/<base>`), выполни `git merge --ff-only <remote>/<base>`. Если fast-forward невозможен — сообщи и прекрати.
+Обнови базовую ветку: если `<remote>` определён и `<remote>/<base>` существует (`git show-ref --verify --quiet refs/remotes/<remote>/<base>`), выполни `git merge --ff-only <remote>/<base>`. Если fast-forward невозможен — сообщи и прекрати.
 
-Собери список веток на удаление в два этапа. Из обоих списков исключи `main`, `master`, `HEAD`, базовую ветку, а также строки, начинающиеся с `*` или `+` (ветки, выписанные в текущем или другом worktree).
+Собери список веток на удаление в два этапа. Из обоих списков исключи `main`, `master`, `HEAD`, базовую ветку, а также ветки, выписанные в текущем или другом worktree: в выводе `git branch` они помечены `*`/`+`, а в `git for-each-ref` у них непустой `%(worktreepath)`.
 
 **Этап 1: Ветки, влитые через merge commit или fast-forward.**
 Выполни `git branch --merged <base>`. Добавь оставшиеся ветки в список на удаление и пометь их как «влитые через --merged».
 
 **Этап 2: Ветки, влитые через squash merge или rebase merge.**
-Для каждой локальной ветки (`git for-each-ref --format='%(refname:short)' refs/heads/`), которая не попала в Этап 1:
+Для каждой локальной ветки (`git for-each-ref --format='%(refname:short) %(worktreepath)' refs/heads/`), которая не попала в Этап 1 и у которой `worktreepath` пуст (не выписана в другом worktree):
 1. Сравни результат пробного мерджа с деревом базовой ветки:
 
    ```
